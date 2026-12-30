@@ -83,6 +83,15 @@ def test_static_files_are_served_with_csp(client):
         assert "default-src 'self'" in csp and "script-src 'self'" in csp, url
 
 
+def test_static_files_must_be_revalidated(client):
+    first = client.get("/js/format.js")
+    assert first.headers["cache-control"] == "private, no-cache"
+
+    again = client.get("/js/format.js", headers={"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304
+    assert again.headers["cache-control"] == "private, no-cache"
+
+
 def test_index_references_resolve():
     for tag, attrs in _parse_index().tags:
         target = attrs.get("src") if tag == "script" else attrs.get("href") if tag == "link" else None

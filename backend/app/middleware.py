@@ -43,6 +43,10 @@ class SecurityHeadersMiddleware:
                     headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
                 if path.startswith("/api/"):
                     headers["Cache-Control"] = "no-store"
+                elif not path.startswith("/media/"):
+                    # Pliki frontendu nie mają wersji w nazwie: przeglądarka i proxy muszą
+                    # je rewalidować, inaczej po wdrożeniu mieszają stare moduły JS z nowymi.
+                    headers["Cache-Control"] = "private, no-cache"
                 if self.production:
                     headers["Strict-Transport-Security"] = "max-age=31536000"
             await send(message)

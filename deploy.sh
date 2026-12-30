@@ -189,7 +189,7 @@ $SUDO systemctl restart "$SERVICE_NAME"
 log "Czekam na start aplikacji"
 ok=0
 for _ in $(seq 1 20); do
-  if curl -fsS -o /dev/null "http://127.0.0.1:$PORT/"; then ok=1; break; fi
+  if curl -fs -o /dev/null "http://127.0.0.1:$PORT/"; then ok=1; break; fi
   sleep 1
 done
 if [[ $ok -ne 1 ]]; then
