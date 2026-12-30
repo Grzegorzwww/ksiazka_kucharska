@@ -27,7 +27,7 @@
 #          -h|--help   pomoc
 # Zmienne środowiskowe (opcjonalne):
 #   SERVICE_NAME  (paulina-kitchen)
-#   PORT          (8000)
+#   PORT          (8010)
 #   PUBLIC_ORIGIN (https://paulina.warcgr.pl) - tylko przy tworzeniu .env
 # =============================================================================
 set -euo pipefail
@@ -36,7 +36,7 @@ APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN_USER="$(id -un)"
 RUN_GROUP="$(id -gn)"
 SERVICE_NAME="${SERVICE_NAME:-paulina-kitchen}"
-PORT="${PORT:-8000}"
+PORT="${PORT:-8010}"
 PUBLIC_ORIGIN="${PUBLIC_ORIGIN:-https://paulina.warcgr.pl}"
 DATA_DIR="$APP_DIR/data"
 UNIT_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
