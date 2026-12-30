@@ -10,14 +10,12 @@ const MAX_ITEMS = 30;
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
 function loadState() {
-  const fallback = { items: [], mode: 'best', staples: true };
+  const fallback = { items: [] };
   try {
     const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null');
     if (!saved) return fallback;
     return {
       items: Array.isArray(saved.items) ? saved.items.filter((item) => typeof item === 'string').slice(0, MAX_ITEMS) : [],
-      mode: saved.mode === 'contains' ? 'contains' : 'best',
-      staples: saved.staples !== false,
     };
   } catch {
     return fallback;
@@ -220,52 +218,14 @@ export async function mount(ctx) {
     );
   }
 
-  // ---------- opcje ----------
-  const modeOption = (value, title, hint) => {
-    const id = `fridge-mode-${value}`;
-    return h(
-      'div',
-      { class: 'segmented__option' },
-      h('input', {
-        type: 'radio',
-        name: 'fridge-mode',
-        id,
-        value,
-        checked: state.mode === value,
-        onchange: () => {
-          state.mode = value;
-          changed({ rebuild: false });
-        },
-      }),
-      h('label', { for: id }, h('span', { class: 'segmented__title' }, title), h('span', { class: 'segmented__hint' }, hint)),
-    );
-  };
-  const modeSet = h(
-    'fieldset',
-    { class: 'segmented' },
-    h('legend', null, 'Czego szukasz?'),
-    h(
-      'div',
-      { class: 'segmented__group' },
-      modeOption('best', 'Najlepsze dopasowanie', 'Także przepisy, do których czegoś brakuje'),
-      modeOption('contains', 'Zawierają wszystko', 'Tylko przepisy z każdym z tych składników'),
-    ),
-  );
-
-  const stapleHint = h('span', { class: 'switch__hint' }, 'Nie liczą się jako braki.');
-  const stapleSwitch = h(
-    'label',
-    { class: 'switch' },
-    h('input', {
-      type: 'checkbox',
-      checked: state.staples,
-      onchange: (event) => {
-        state.staples = event.target.checked;
-        changed({ rebuild: false });
-      },
-    }),
-    h('span', { class: 'switch__track', 'aria-hidden': 'true' }),
-    h('span', { class: 'switch__text' }, h('span', { class: 'switch__title' }, 'Podstawowe składniki zawsze mam'), stapleHint),
+  // ---------- podstawowe składniki (sól, woda...) nigdy nie są brakami ----------
+  const stapleHint = h('span', null, 'Podstawowe składniki (sól, woda…) nie liczą się jako braki.');
+  const stapleNote = h(
+    'p',
+    { class: 'field__hint fridge__staples' },
+    stapleHint,
+    ' ',
+    h('a', { href: '#/settings' }, 'Zmień'),
   );
 
   // ---------- wyniki ----------
@@ -301,27 +261,7 @@ export async function mount(ctx) {
           title: 'Nic nie pasuje',
           text: allUnknown
             ? 'Żaden z wpisanych składników nie występuje w Twoich przepisach.'
-            : state.mode === 'contains'
-              ? 'Żaden przepis nie zawiera wszystkich wybranych składników. Spróbuj trybu „Najlepsze dopasowanie” albo usuń któryś składnik.'
-              : 'Żaden przepis nie zawiera tych składników.',
-          actions:
-            state.mode === 'contains' && !allUnknown
-              ? [
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      class: 'btn btn--primary',
-                      onclick: () => {
-                        state.mode = 'best';
-                        modeSet.querySelector('#fridge-mode-best').checked = true;
-                        changed({ rebuild: false });
-                      },
-                    },
-                    'Pokaż najlepsze dopasowanie',
-                  ),
-                ]
-              : [],
+            : 'Żaden przepis nie zawiera tych składników.',
         }),
       );
     } else {
@@ -329,9 +269,7 @@ export async function mount(ctx) {
       nodes.push(h('div', { class: 'match-list' }, data.results.map((match) => matchCard(match))));
     }
     results.replaceChildren(...nodes);
-    stapleHint.textContent = data.staples.length
-      ? `${data.staples.join(', ')} — nie liczą się jako braki.`
-      : 'Wyłączone: sól, woda itp. liczą się jak zwykłe składniki.';
+    if (data.staples.length) stapleHint.textContent = `${data.staples.join(', ')} — nie liczą się jako braki.`;
   }
 
   async function search() {
@@ -345,7 +283,7 @@ export async function mount(ctx) {
     if (!results.querySelector('.match-list')) results.replaceChildren(loadingBlock('Szukam przepisów…'));
     results.setAttribute('aria-busy', 'true');
     try {
-      const data = await api.fridge({ ingredients: state.items, mode: state.mode, use_staples: state.staples }, signal);
+      const data = await api.fridge({ ingredients: state.items, mode: 'best', use_staples: true }, signal);
       if (!signal.aborted) renderResults(data);
     } catch (error) {
       if (isAbort(error)) return;
@@ -359,13 +297,11 @@ export async function mount(ctx) {
   const searchSoon = debounce(search, 350);
   ctx.onCleanup(() => searchSoon.cancel());
 
-  function changed({ rebuild = true } = {}) {
+  function changed() {
     saveState(state);
-    if (rebuild) {
-      unknown = new Set(); // indeksy przestają się zgadzać po zmianie listy
-      drawTokens();
-      drawQuick();
-    }
+    unknown = new Set(); // indeksy przestają się zgadzać po zmianie listy
+    drawTokens();
+    drawQuick();
     if (state.items.length === 0) {
       searchSoon.cancel();
       search();
@@ -397,7 +333,7 @@ export async function mount(ctx) {
       ),
       quick,
       selected,
-      h('div', { class: 'fridge__options' }, modeSet, stapleSwitch, h('a', { class: 'btn btn--ghost btn--small', href: '#/settings' }, 'Zmień listę podstawowych składników')),
+      stapleNote,
       summary,
       results,
     ),
@@ -419,7 +355,7 @@ export async function mount(ctx) {
   api
     .listStaples(ctx.signal)
     .then((staples) => {
-      if (state.staples && staples.length) stapleHint.textContent = `${staples.map((item) => item.name).join(', ')} — nie liczą się jako braki.`;
+      if (staples.length) stapleHint.textContent = `${staples.map((item) => item.name).join(', ')} — nie liczą się jako braki.`;
     })
     .catch(() => {});
 

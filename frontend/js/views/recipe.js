@@ -52,7 +52,13 @@ export async function mount(ctx) {
     const head = h(
       'header',
       { class: 'recipe__head' },
-      recipe.category ? h('a', { class: 'card__category', href: `#/?category=${recipe.category.id}` }, recipe.category.name) : null,
+      recipe.categories.length
+        ? h(
+            'p',
+            { class: 'recipe__categories' },
+            recipe.categories.map((category) => h('a', { class: 'card__category', href: `#/?category=${category.id}` }, category.name)),
+          )
+        : null,
       h('h1', null, recipe.title),
       meta.length ? h('p', { class: 'card__meta recipe__meta' }, meta) : null,
       recipe.description ? h('p', { class: 'recipe__desc' }, recipe.description) : null,

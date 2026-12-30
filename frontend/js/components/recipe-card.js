@@ -76,11 +76,21 @@ export function recipeCard(recipe, { onFavoriteChange, level = 2 } = {}) {
       h(
         'div',
         { class: 'card__body' },
-        recipe.category ? h('span', { class: 'card__category' }, recipe.category.name) : null,
+        recipe.categories.length ? h('span', { class: 'card__category' }, recipe.categories.map((category) => category.name).join(' · ')) : null,
         h(`h${level}`, { class: 'card__title' }, recipe.title),
         meta.length ? h('p', { class: 'card__meta' }, meta) : null,
       ),
     ),
     favoriteButton(recipe, { onChange: onFavoriteChange }),
+  );
+}
+
+/** Kafelek galerii: samo zdjęcie z tytułem na dole. */
+export function photoTile(recipe) {
+  return h(
+    'a',
+    { class: 'tile', href: `#/recipe/${recipe.id}` },
+    recipeMedia(recipe, 'tile__media'),
+    h('span', { class: 'tile__title' }, recipe.title),
   );
 }

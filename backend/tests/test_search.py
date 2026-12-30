@@ -1,40 +1,41 @@
 import pytest
 
-from tests.helpers import create_recipe, ingredients
+from tests.helpers import category_ids, create_recipe, ingredients
 
 
 @pytest.fixture
 def cookbook(auth_client):
     """Mała książka kucharska do testów wyszukiwania."""
+    ids = category_ids(auth_client)
     return {
         "nalesniki": create_recipe(
             auth_client,
             title="Naleśniki",
-            category_id=1,
+            category_ids=[ids["Śniadanie"]],
             ingredients=ingredients("Mąka pszenna", "Mleko", "Jajka", "Masło"),
         ),
         "omlet": create_recipe(
             auth_client,
             title="Omlet z pomidorami",
-            category_id=1,
+            category_ids=[ids["Śniadanie"]],
             ingredients=ingredients("Jajko", "Pomidory", "Sól"),
         ),
         "pomidorowa": create_recipe(
             auth_client,
             title="Zupa pomidorowa",
-            category_id=2,
+            category_ids=[ids["Obiad"]],
             ingredients=ingredients("Koncentrat pomidorowy", "Bulion", "Śmietana"),
         ),
         "kurczak": create_recipe(
             auth_client,
             title="Kurczak w sosie śmietanowym",
-            category_id=3,
+            category_ids=[ids["Obiad"], ids["Kolacja"]],
             ingredients=ingredients("Filet z kurczaka", "Śmietana", "Czosnek"),
         ),
         "mlekowe": create_recipe(
             auth_client,
             title="Mleko z miodem",
-            category_id=8,
+            category_ids=[ids["Na słodko"]],
             ingredients=ingredients("Mleko", "Miód"),
         ),
     }
@@ -66,8 +67,8 @@ def test_search_by_ingredient_word_inside_longer_name(auth_client, cookbook):
 
 
 def test_search_by_category_name(auth_client, cookbook):
-    assert _search(auth_client, q="zupy") == ["Zupa pomidorowa"]
-    assert set(_search(auth_client, q="śniadania")) == {"Naleśniki", "Omlet z pomidorami"}
+    assert _search(auth_client, q="kolacja") == ["Kurczak w sosie śmietanowym"]
+    assert set(_search(auth_client, q="śniadanie")) == {"Naleśniki", "Omlet z pomidorami"}
 
 
 def test_results_sorted_by_relevance(auth_client, cookbook):
@@ -82,6 +83,16 @@ def test_all_query_words_must_match(auth_client, cookbook):
     assert _search(auth_client, q="omlet kurczak") == []
 
 
+@pytest.mark.parametrize("query", ["jajka pomidory", "pomidory, jajko", "Jajka; POMIDORY!"])
+def test_search_by_several_ingredients_requires_all(auth_client, cookbook, query):
+    assert _search(auth_client, q=query) == ["Omlet z pomidorami"]
+
+
+def test_search_by_several_ingredients_across_recipes(auth_client, cookbook):
+    assert _search(auth_client, q="śmietana, czosnek") == ["Kurczak w sosie śmietanowym"]
+    assert _search(auth_client, q="mleko, miód, mąka") == []
+
+
 def test_search_scope_title_and_ingredient(auth_client, cookbook):
     assert _search(auth_client, q="mleko", scope="title") == ["Mleko z miodem"]
     assert set(_search(auth_client, q="śmietana", scope="ingredient")) == {
@@ -90,7 +101,8 @@ def test_search_scope_title_and_ingredient(auth_client, cookbook):
 
 
 def test_search_combined_with_filters(auth_client, cookbook):
-    assert _search(auth_client, q="jajka", category_id=1) == ["Naleśniki", "Omlet z pomidorami"]
+    breakfast = category_ids(auth_client)["Śniadanie"]
+    assert _search(auth_client, q="jajka", category_id=breakfast) == ["Naleśniki", "Omlet z pomidorami"]
     auth_client.put(f"/api/recipes/{cookbook['omlet']['id']}/favorite", json={"is_favorite": True})
     assert _search(auth_client, q="jajka", favorite=True) == ["Omlet z pomidorami"]
 

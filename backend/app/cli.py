@@ -70,7 +70,7 @@ def _prompt_password() -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m app.cli", description="Paulina Kitchen - konto")
+    parser = argparse.ArgumentParser(prog="python -m app.cli", description="Książka Kucharska - konto")
     sub = parser.add_subparsers(dest="command", required=True)
     for name, help_text in (("create-user", "utwórz konto"), ("set-password", "zmień hasło")):
         cmd = sub.add_parser(name, help=help_text)

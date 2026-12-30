@@ -1,25 +1,37 @@
 import { api, isAbort } from '../api.js';
-import { recipeCard } from '../components/recipe-card.js';
+import { photoTile, recipeCard } from '../components/recipe-card.js';
 import { debounce, h } from '../dom.js';
 import { RECIPE_FORMS, countLabel } from '../format.js';
 import { icon } from '../icons.js';
 import { replaceHash } from '../router.js';
 import { errorBlock, skeletonCards, stateBlock } from '../ui.js';
 
-const SCOPES = [
-  ['all', 'Wszędzie'],
-  ['title', 'Nazwa'],
-  ['ingredient', 'Składniki'],
-];
+const VIEW_KEY = 'pk.view';
+
+function loadView() {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'photos' ? 'photos' : 'list';
+  } catch {
+    return 'list';
+  }
+}
+
+function saveView(view) {
+  try {
+    localStorage.setItem(VIEW_KEY, view);
+  } catch {
+    // brak dostępu do pamięci - widok wróci do listy po odświeżeniu
+  }
+}
 
 export async function mount(ctx) {
-  const scopeParam = ctx.query.get('scope');
   const state = {
     q: ctx.query.get('q') ?? '',
-    scope: SCOPES.some(([value]) => value === scopeParam) ? scopeParam : 'all',
     category: Number.parseInt(ctx.query.get('category') ?? '', 10) || null,
+    view: loadView(),
   };
   let categories = [];
+  let lastRecipes = null;
   let controller = null;
   ctx.onCleanup(() => controller?.abort());
 
@@ -29,10 +41,11 @@ export async function mount(ctx) {
     type: 'search',
     id: 'recipe-search',
     name: 'q',
-    placeholder: 'Szukaj przepisu…',
+    placeholder: 'Nazwa lub składniki…',
     autocomplete: 'off',
     enterkeyhint: 'search',
     maxlength: 100,
+    'aria-describedby': 'recipe-search-hint',
     value: state.q,
   });
   const clearButton = h(
@@ -48,9 +61,34 @@ export async function mount(ctx) {
     input,
     clearButton,
   );
-  const scopeBar = h('div', { class: 'chips', role: 'group', 'aria-label': 'Gdzie szukać' });
+  const searchHint = h('p', { class: 'field__hint search-hint', id: 'recipe-search-hint' }, 'Możesz wpisać kilka składników naraz, np. „jajka, pomidory”.');
   const categoryBar = h('div', { class: 'chips chips--scroll', role: 'group', 'aria-label': 'Kategorie' });
   const info = h('p', { class: 'result-info', role: 'status' });
+  const viewButton = (view, label, iconName) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'view-toggle__btn',
+        'data-view': view,
+        'aria-label': label,
+        title: label,
+        onclick: () => {
+          if (state.view === view) return;
+          state.view = view;
+          saveView(view);
+          drawViewToggle();
+          if (lastRecipes) drawResults(lastRecipes);
+        },
+      },
+      icon(iconName),
+    );
+  const viewToggle = h(
+    'div',
+    { class: 'view-toggle', role: 'group', 'aria-label': 'Wygląd listy' },
+    viewButton('list', 'Lista', 'list'),
+    viewButton('photos', 'Zdjęcia', 'grid'),
+  );
   const results = h('div', { class: 'results' }, skeletonCards(6));
 
   ctx.root.append(
@@ -64,9 +102,9 @@ export async function mount(ctx) {
         h('h1', null, 'Co dziś gotujemy?'),
       ),
       searchForm,
-      scopeBar,
+      searchHint,
       categoryBar,
-      info,
+      h('div', { class: 'result-bar' }, info, viewToggle),
       results,
     ),
   );
@@ -74,26 +112,8 @@ export async function mount(ctx) {
   // ---------- rysowanie ----------
   const hasFilters = () => Boolean(state.q.trim() || state.category);
 
-  function drawScopes() {
-    scopeBar.hidden = !state.q.trim();
-    scopeBar.replaceChildren(
-      ...SCOPES.map(([value, label]) =>
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'chip',
-            'aria-pressed': String(state.scope === value),
-            onclick: () => {
-              state.scope = value;
-              drawScopes();
-              refresh();
-            },
-          },
-          label,
-        ),
-      ),
-    );
+  function drawViewToggle() {
+    for (const button of viewToggle.children) button.setAttribute('aria-pressed', String(button.dataset.view === state.view));
   }
 
   function drawCategories() {
@@ -123,16 +143,17 @@ export async function mount(ctx) {
   function resetFilters() {
     state.q = '';
     state.category = null;
-    state.scope = 'all';
     input.value = '';
     syncUi();
     refresh();
   }
 
   function drawResults(recipes) {
+    lastRecipes = recipes;
     const q = state.q.trim();
     if (recipes.length === 0) {
       info.textContent = '';
+      viewToggle.hidden = true;
       results.replaceChildren(
         hasFilters()
           ? stateBlock({
@@ -155,19 +176,22 @@ export async function mount(ctx) {
     info.textContent = q
       ? `${countLabel(recipes.length, RECIPE_FORMS)} — od najtrafniejszych`
       : countLabel(recipes.length, RECIPE_FORMS);
-    results.replaceChildren(h('div', { class: 'grid-cards' }, recipes.map((recipe) => recipeCard(recipe))));
+    viewToggle.hidden = false;
+    results.replaceChildren(
+      state.view === 'photos'
+        ? h('div', { class: 'gallery' }, recipes.map((recipe) => photoTile(recipe)))
+        : h('div', { class: 'grid-cards' }, recipes.map((recipe) => recipeCard(recipe))),
+    );
   }
 
   function syncUi() {
     clearButton.hidden = !state.q;
-    drawScopes();
     drawCategories();
   }
 
   function syncUrl() {
     const params = new URLSearchParams();
     if (state.q.trim()) params.set('q', state.q.trim());
-    if (state.q.trim() && state.scope !== 'all') params.set('scope', state.scope);
     if (state.category) params.set('category', String(state.category));
     const text = params.toString();
     replaceHash(text ? `#/?${text}` : '#/');
@@ -181,7 +205,7 @@ export async function mount(ctx) {
     results.setAttribute('aria-busy', 'true');
     try {
       const recipes = await api.listRecipes(
-        { q: q || null, scope: q && state.scope !== 'all' ? state.scope : null, category_id: state.category, limit: 500 },
+        { q: q || null, category_id: state.category, limit: 500 },
         signal,
       );
       if (signal.aborted) return;
@@ -206,7 +230,6 @@ export async function mount(ctx) {
   input.addEventListener('input', () => {
     state.q = input.value;
     clearButton.hidden = !state.q;
-    scopeBar.hidden = !state.q.trim();
     refreshSoon();
   });
   searchForm.addEventListener('submit', (event) => {
@@ -226,6 +249,7 @@ export async function mount(ctx) {
 
   // ---------- start ----------
   syncUi();
+  drawViewToggle();
   try {
     // Kategorie i przepisy pobieramy równolegle (load() sam obsługuje swoje błędy).
     [categories] = await Promise.all([api.listCategories(ctx.signal), load()]);

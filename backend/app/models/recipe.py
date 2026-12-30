@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import CheckConstraint, Column, Float, ForeignKey, Integer, String, Table, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
@@ -8,6 +8,17 @@ from app.models.base import Base, TimestampMixin
 if TYPE_CHECKING:
     from app.models.category import Category
     from app.models.ingredient import Ingredient
+
+# Przepis może mieć kilka kategorii (np. "Deser" i "Imprezowe").
+# Usunięcie przepisu lub kategorii usuwa tylko powiązanie.
+recipe_categories = Table(
+    "recipe_categories",
+    Base.metadata,
+    Column("recipe_id", ForeignKey("recipes.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "category_id", ForeignKey("categories.id", ondelete="CASCADE"), primary_key=True, index=True
+    ),
+)
 
 
 class Recipe(TimestampMixin, Base):
@@ -24,15 +35,17 @@ class Recipe(TimestampMixin, Base):
     description: Mapped[str | None] = mapped_column(Text)
     # Nazwa pliku względem katalogu uploads/recipes (nigdy ścieżka podana przez użytkownika)
     image_path: Mapped[str | None] = mapped_column(String(100))
-    category_id: Mapped[int | None] = mapped_column(
-        ForeignKey("categories.id", ondelete="SET NULL"), index=True
-    )
     preparation_time: Mapped[int | None] = mapped_column(Integer)  # minuty
     servings: Mapped[int | None] = mapped_column(Integer)
     notes: Mapped[str | None] = mapped_column(Text)
     is_favorite: Mapped[bool] = mapped_column(default=False, nullable=False, index=True)
 
-    category: Mapped["Category | None"] = relationship(back_populates="recipes")
+    categories: Mapped[list["Category"]] = relationship(
+        secondary=recipe_categories,
+        back_populates="recipes",
+        passive_deletes=True,
+        order_by="[Category.sort_order, Category.normalized_name]",
+    )
     ingredients: Mapped[list["RecipeIngredient"]] = relationship(
         back_populates="recipe",
         cascade="all, delete-orphan",

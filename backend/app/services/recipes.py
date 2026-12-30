@@ -1,7 +1,7 @@
 """Operacje na przepisach."""
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, selectinload
 
 from app.errors import InvalidDataError, NotFoundError
 from app.models import Category, Recipe, RecipeIngredient, RecipeStep, utcnow
@@ -13,7 +13,7 @@ from app.services.text_normalize import clean_display_name, fold_text
 
 def recipe_load_options() -> tuple:
     return (
-        joinedload(Recipe.category),
+        selectinload(Recipe.categories),
         selectinload(Recipe.ingredients).joinedload(RecipeIngredient.ingredient),
         selectinload(Recipe.steps),
     )
@@ -29,16 +29,17 @@ def get_recipe(db: Session, recipe_id: int) -> Recipe:
 
 
 def _apply(db: Session, recipe: Recipe, data: RecipeIn) -> None:
-    category = None
-    if data.category_id is not None:
-        category = db.get(Category, data.category_id)
-        if category is None:
-            raise InvalidDataError("Wybrana kategoria nie istnieje.", field="category_id")
+    wanted = list(dict.fromkeys(data.category_ids))  # bez powtórzeń, w podanej kolejności
+    categories = (
+        list(db.scalars(select(Category).where(Category.id.in_(wanted)))) if wanted else []
+    )
+    if len(categories) != len(wanted):
+        raise InvalidDataError("Wybrana kategoria nie istnieje.", field="category_ids")
 
     recipe.title = " ".join(data.title.split())
     recipe.title_normalized = fold_text(recipe.title)
     recipe.description = data.description
-    recipe.category = category
+    recipe.categories = categories
     recipe.preparation_time = data.preparation_time
     recipe.servings = data.servings
     recipe.notes = data.notes

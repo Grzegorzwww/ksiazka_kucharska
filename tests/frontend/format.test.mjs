@@ -7,7 +7,10 @@ import {
   formatDuration,
   formatQuantity,
   inflectUnit,
+  ingredientToLine,
+  parseIngredientLine,
   parseQuantity,
+  parseSteps,
   pluralPl,
   RECIPE_FORMS,
 } from '../../frontend/js/format.js';
@@ -101,4 +104,68 @@ test('formatAmount: ilość, jednostka i skalowanie porcji', () => {
   assert.equal(formatAmount(1, 'szklanka', 0.5), '½ szklanki');
   assert.equal(formatAmount(200, 'g', 1.5), '300 g');
   assert.equal(formatAmount(null, 'szczypta', 3), 'szczypta', 'bez ilości nie skalujemy');
+});
+
+test('parseIngredientLine: ilość, jednostka i nazwa z jednej linii', () => {
+  const p = parseIngredientLine;
+  assert.deepEqual(p('200 g mąki'), { name: 'mąki', quantity: 200, unit: 'g' });
+  assert.deepEqual(p('200g mąki pszennej'), { name: 'mąki pszennej', quantity: 200, unit: 'g' });
+  assert.deepEqual(p('- 3 jajka'), { name: 'jajka', quantity: 3, unit: null });
+  assert.deepEqual(p('• 250 ml śmietany 18%'), { name: 'śmietany 18%', quantity: 250, unit: 'ml' });
+  assert.deepEqual(p('szczypta soli'), { name: 'soli', quantity: null, unit: 'szczypta' });
+  assert.deepEqual(p('1 1/2 szklanki mleka'), { name: 'mleka', quantity: 1.5, unit: 'szklanki' });
+  assert.deepEqual(p('½ łyżeczki sody'), { name: 'sody', quantity: 0.5, unit: 'łyżeczki' });
+  assert.deepEqual(p('2 i 1/2 kg jabłek'), { name: 'jabłek', quantity: 2.5, unit: 'kg' });
+  assert.deepEqual(p('0,5 l mleka'), { name: 'mleka', quantity: 0.5, unit: 'l' });
+  assert.deepEqual(p('10 dkg masła'), { name: 'masła', quantity: 10, unit: 'dag' });
+  assert.deepEqual(p('4 szt jajek'), { name: 'jajek', quantity: 4, unit: 'szt.' });
+});
+
+test('parseIngredientLine: przypadki brzegowe nic nie gubią', () => {
+  const p = parseIngredientLine;
+  assert.equal(p(''), null);
+  assert.equal(p('   '), null);
+  assert.equal(p('Ciasto:'), null, 'nagłówek sekcji pomijamy');
+  assert.deepEqual(p('2-3 ząbki czosnku'), { name: 'czosnku', quantity: null, unit: '2-3 ząbki' }, 'zakres trafia do jednostki');
+  assert.deepEqual(p('2 do 3 jajek'), { name: 'jajek', quantity: null, unit: '2-3' });
+  assert.deepEqual(p('1,5–2 kg ziemniaków'), { name: 'ziemniaków', quantity: null, unit: '1,5-2 kg' });
+  assert.deepEqual(p('2-3 łyżki'), { name: 'łyżki', quantity: null, unit: '2-3' }, 'jak "2 łyżki" - nic nie ginie');
+  assert.deepEqual(p('2-3'), { name: '2-3', quantity: null, unit: null });
+  assert.deepEqual(p('Sól i pieprz do smaku'), { name: 'Sól i pieprz do smaku', quantity: null, unit: null });
+  assert.deepEqual(p('2 łyżki'), { name: 'łyżki', quantity: 2, unit: null }, 'jednostka bez nazwy staje się nazwą');
+  assert.deepEqual(p('3'), { name: '3', quantity: null, unit: null });
+  assert.deepEqual(p('1 Kostka rosołowa'), { name: 'Kostka rosołowa', quantity: 1, unit: null }, 'wielka litera = nazwa');
+  assert.deepEqual(p('g mąki'), { name: 'g mąki', quantity: null, unit: null }, 'skrót jednostki tylko po liczbie');
+});
+
+test('ingredientToLine: zapis do edycji czyta się z powrotem tak samo', () => {
+  const lines = [
+    { name: 'Mąka', quantity: 1.5, unit: 'szklanka' },
+    { name: 'Sól', quantity: null, unit: null },
+    { name: 'Cukier', quantity: 1 / 3, unit: 'łyżka' },
+    { name: 'Kostka rosołowa', quantity: 1, unit: null },
+    { name: 'Masło', quantity: 0.7, unit: 'kg' },
+    { name: 'Bazylia', quantity: null, unit: 'garść' },
+    { name: 'Czosnku', quantity: null, unit: '2-3 ząbki' },
+  ];
+  assert.equal(ingredientToLine(lines[0]), '1 ½ szklanki Mąka');
+  assert.equal(ingredientToLine(lines[1]), 'Sól');
+  assert.equal(ingredientToLine(lines[4]), '0,7 kg Masło');
+  for (const line of lines) {
+    const back = parseIngredientLine(ingredientToLine(line));
+    assert.equal(back.name, line.name);
+    assert.ok(Math.abs((back.quantity ?? -1) - (line.quantity ?? -1)) < 0.001, ingredientToLine(line));
+    assert.equal(back.unit === null, line.unit === null);
+  }
+});
+
+test('parseSteps: krok w linii, bez numeracji i pustych linii', () => {
+  assert.deepEqual(parseSteps('1. Rozgrzej piekarnik.\nKrok 2: Wymieszaj.\n\n3) Piecz 20 min.\n- Podawaj\nKrok 4\n2 jajka wbij do miski'), [
+    'Rozgrzej piekarnik.',
+    'Wymieszaj.',
+    'Piecz 20 min.',
+    'Podawaj',
+    '2 jajka wbij do miski',
+  ]);
+  assert.deepEqual(parseSteps('  \n\r\n'), []);
 });

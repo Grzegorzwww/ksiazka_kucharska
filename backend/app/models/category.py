@@ -18,5 +18,7 @@ class Category(Base):
     normalized_name: Mapped[str] = mapped_column(String(60), unique=True, nullable=False)
     sort_order: Mapped[int] = mapped_column(default=0, nullable=False)
 
-    # Usunięcie kategorii NIE usuwa przepisów - baza ustawia recipes.category_id = NULL.
-    recipes: Mapped[list["Recipe"]] = relationship(back_populates="category", passive_deletes=True)
+    # Usunięcie kategorii NIE usuwa przepisów - znika tylko powiązanie w recipe_categories.
+    recipes: Mapped[list["Recipe"]] = relationship(
+        secondary="recipe_categories", back_populates="categories", passive_deletes=True
+    )

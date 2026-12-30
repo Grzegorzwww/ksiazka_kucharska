@@ -27,7 +27,7 @@ def recipe_payload(**overrides) -> dict:
     payload = {
         "title": "Naleśniki",
         "description": "Cienkie naleśniki na mleku.",
-        "category_id": 1,
+        "category_ids": [1],
         "preparation_time": 30,
         "servings": 4,
         "ingredients": [
@@ -52,3 +52,8 @@ def create_recipe(client: TestClient, **overrides) -> dict:
     response = client.post("/api/recipes", json=recipe_payload(**overrides))
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def category_ids(client: TestClient) -> dict[str, int]:
+    """Nazwa kategorii -> id (bez zgadywania numerów nadanych przez migracje)."""
+    return {c["name"]: c["id"] for c in client.get("/api/categories").json()}

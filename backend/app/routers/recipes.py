@@ -5,8 +5,16 @@ from app.auth.dependencies import require_auth
 from app.config import get_settings
 from app.database import get_db
 from app.errors import PayloadTooLargeError
-from app.schemas.recipe import FavoriteIn, RecipeCard, RecipeIn, RecipeOut, StatsOut
-from app.services import recipes, search
+from app.schemas.recipe import (
+    FavoriteIn,
+    ImportedRecipe,
+    RecipeCard,
+    RecipeIn,
+    RecipeOut,
+    StatsOut,
+    UrlIn,
+)
+from app.services import recipe_import, recipes, search
 
 router = APIRouter(prefix="/api", tags=["recipes"], dependencies=[Depends(require_auth)])
 
@@ -72,6 +80,23 @@ def upload_image(
 @router.delete("/recipes/{recipe_id}/image", status_code=status.HTTP_204_NO_CONTENT)
 def delete_image(recipe_id: int, db: Session = Depends(get_db)) -> None:
     recipes.remove_image(db, recipes.get_recipe(db, recipe_id))
+
+
+@router.post("/recipes/{recipe_id}/image-url", response_model=RecipeOut)
+def upload_image_from_url(recipe_id: int, payload: UrlIn, db: Session = Depends(get_db)) -> RecipeOut:
+    """Pobiera zdjęcie z podanego linku i zapisuje je tak samo jak przesłany plik."""
+    recipe = recipes.get_recipe(db, recipe_id)
+    settings = get_settings()
+    data = recipe_import.download_image(
+        payload.url, settings.max_upload_bytes, settings.max_upload_mb
+    )
+    return RecipeOut.from_model(recipes.set_image(db, recipe, data))
+
+
+@router.post("/import-recipe", response_model=ImportedRecipe)
+def import_recipe(payload: UrlIn) -> ImportedRecipe:
+    """Odczytuje przepis ze strony (schema.org/Recipe). Nic nie zapisuje."""
+    return recipe_import.import_recipe(payload.url)
 
 
 @router.get("/stats", response_model=StatsOut)

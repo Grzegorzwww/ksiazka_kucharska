@@ -1,7 +1,7 @@
 from sqlalchemy import func, select
 
 from app.models import Ingredient, Recipe, RecipeIngredient
-from tests.helpers import create_recipe, ingredients, recipe_payload
+from tests.helpers import category_ids, create_recipe, ingredients, recipe_payload
 
 
 # ---------- dodawanie i odczyt ----------
@@ -9,7 +9,7 @@ from tests.helpers import create_recipe, ingredients, recipe_payload
 def test_create_recipe_returns_full_details(auth_client):
     recipe = create_recipe(auth_client)
     assert recipe["title"] == "Naleśniki"
-    assert recipe["category"] == {"id": 1, "name": "Śniadania"}
+    assert recipe["categories"] == [{"id": 1, "name": "Śniadanie"}]
     assert recipe["preparation_time"] == 30 and recipe["servings"] == 4
     assert recipe["steps"] == ["Wymieszaj składniki.", "Odstaw na 15 minut.", "Smaż na patelni."]
     assert [(i["name"], i["quantity"], i["unit"]) for i in recipe["ingredients"]] == [
@@ -41,12 +41,12 @@ def test_minimal_recipe_only_title(auth_client):
     response = auth_client.post("/api/recipes", json={"title": "Herbata"})
     assert response.status_code == 201
     body = response.json()
-    assert body["ingredients"] == [] and body["steps"] == [] and body["category"] is None
+    assert body["ingredients"] == [] and body["steps"] == [] and body["categories"] == []
 
 
 def test_text_fields_are_trimmed_and_empty_become_null(auth_client):
     recipe = create_recipe(
-        auth_client, title="  Zupa   pomidorowa ", description="   ", notes="", category_id=None
+        auth_client, title="  Zupa   pomidorowa ", description="   ", notes="", category_ids=[]
     )
     assert recipe["title"] == "Zupa pomidorowa"
     assert recipe["description"] is None and recipe["notes"] is None
@@ -89,11 +89,28 @@ def test_too_long_title_rejected(auth_client):
 
 
 def test_nonexistent_category_rejected(auth_client):
-    response = auth_client.post("/api/recipes", json=recipe_payload(category_id=999))
+    response = auth_client.post("/api/recipes", json=recipe_payload(category_ids=[1, 999]))
     assert response.status_code == 422
     assert response.json()["errors"] == [
-        {"field": "category_id", "message": "Wybrana kategoria nie istnieje."}
+        {"field": "category_ids", "message": "Wybrana kategoria nie istnieje."}
     ]
+
+
+def test_recipe_with_several_categories(auth_client):
+    ids = category_ids(auth_client)
+    recipe = create_recipe(
+        auth_client,
+        category_ids=[ids["Imprezowe"], ids["Deser"], ids["Deser"], ids["Na słodko"]],
+    )
+    # bez powtórzeń, w kolejności kategorii z ustawień
+    assert [c["name"] for c in recipe["categories"]] == ["Deser", "Na słodko", "Imprezowe"]
+    counts = {c["name"]: c["recipe_count"] for c in auth_client.get("/api/categories").json()}
+    assert counts["Deser"] == counts["Imprezowe"] == counts["Na słodko"] == 1
+    assert counts["Obiad"] == 0
+
+    for name in ("Deser", "Imprezowe"):
+        found = auth_client.get("/api/recipes", params={"category_id": ids[name]}).json()
+        assert [r["id"] for r in found] == [recipe["id"]]
 
 
 def test_invalid_json_body(auth_client):
@@ -119,7 +136,7 @@ def test_update_replaces_ingredients_and_steps(auth_client, db):
     recipe = create_recipe(auth_client)
     payload = recipe_payload(
         title="Naleśniki z serem",
-        category_id=5,
+        category_ids=[5],
         ingredients=[
             {"name": "Mleko", "quantity": 400, "unit": "ml"},
             {"name": "Ser twarogowy", "quantity": 250, "unit": "g"},
@@ -130,7 +147,7 @@ def test_update_replaces_ingredients_and_steps(auth_client, db):
     assert response.status_code == 200
     body = response.json()
     assert body["title"] == "Naleśniki z serem"
-    assert body["category"]["name"] == "Desery"
+    assert [c["name"] for c in body["categories"]] == ["Deser"]
     assert [i["name"] for i in body["ingredients"]] == ["Mleko", "Ser twarogowy"]
     assert body["steps"] == ["Usmaż naleśniki.", "Nałóż ser i zwiń."]
     assert db.scalar(select(func.count(RecipeIngredient.id))) == 2
@@ -180,7 +197,7 @@ def test_stats(auth_client):
     assert auth_client.get("/api/stats").json() == {
         "recipe_count": 2,
         "favorite_count": 1,
-        "category_count": 8,
+        "category_count": 7,
     }
 
 

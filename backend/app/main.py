@@ -23,7 +23,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     docs_enabled = not settings.is_production
     app = FastAPI(
-        title="Paulina Kitchen",
+        title="Książka Kucharska",
         lifespan=lifespan,
         docs_url="/api/docs" if docs_enabled else None,
         redoc_url=None,

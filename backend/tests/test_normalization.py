@@ -136,3 +136,13 @@ def test_initial_migration_seed_matches_normalization():
         assert ingredient_key(name) == key
     for name, normalized in module.DEFAULT_CATEGORIES:
         assert fold_text(name) == normalized
+
+
+def test_category_migration_names_match_normalization():
+    path = Path(__file__).resolve().parents[1] / "migrations" / "versions" / "0003_recipe_categories.py"
+    spec = importlib.util.spec_from_file_location("migration_0003", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    for name, normalized in module.TARGET_CATEGORIES:
+        assert fold_text(name) == normalized

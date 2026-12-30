@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Paulina Kitchen - widoki: strona, logowanie, szukajka, przepis, formularz,
+   Książka Kucharska - widoki: strona, logowanie, szukajka, przepis, formularz,
    lodówka, ustawienia.
    ========================================================================== */
 
@@ -129,6 +129,63 @@ body[data-chrome="none"] .main { max-width: none; padding: 0; }
 
 .result-info { color: var(--text-soft); font-size: 0.95rem; min-height: 1.4em; }
 .results { display: grid; gap: 1rem; min-height: 8rem; }
+.search-hint { margin-top: -0.5rem; }
+
+.result-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.view-toggle {
+  display: inline-flex;
+  flex: none;
+  padding: 0.2rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.view-toggle[hidden] { display: none; }
+.view-toggle__btn {
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.3rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.view-toggle__btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.view-toggle__btn .icon { width: 1.2rem; height: 1.2rem; }
+
+/* Galeria "po zdjęciach": kwadratowe kafelki z tytułem na zdjęciu */
+.gallery {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(46%, 11rem), 1fr));
+}
+.tile {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: #fff;
+  text-decoration: none;
+}
+.tile__media { width: 100%; height: 100%; }
+.tile__media img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.3s; }
+.tile__title {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 1.6rem 0.6rem 0.5rem;
+  background: linear-gradient(transparent, rgb(0 0 0 / 70%));
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+@media (hover: hover) {
+  .tile:hover .tile__media img { transform: scale(1.04); }
+}
+.tile:focus-visible { outline-offset: 2px; }
 
 /* ---------- Przepis ---------- */
 
@@ -157,6 +214,7 @@ body[data-chrome="none"] .main { max-width: none; padding: 0; }
 .recipe { display: grid; gap: 1.5rem; }
 .recipe__head { display: grid; gap: 0.5rem; max-width: var(--read-width); }
 .recipe__head h1 { font-size: clamp(1.9rem, 6vw, 2.6rem); }
+.recipe__categories { display: flex; flex-wrap: wrap; gap: 0.25rem 0.9rem; }
 .recipe__meta { font-size: 1rem; gap: 0.5rem 1.25rem; }
 .recipe__desc { font-size: 1.1rem; color: var(--text-soft); }
 
@@ -276,45 +334,18 @@ body[data-chrome="none"] .main { max-width: none; padding: 0; }
 .form-section .field + .field { margin-top: 0; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
 
-.rows { display: grid; gap: 0.9rem; }
-.row {
-  display: grid;
-  gap: 0.5rem;
-  padding: 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
-}
-.row--ingredient {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto;
-  grid-template-areas:
-    "name name name"
-    "qty unit tools"
-    "errors errors errors";
-  align-items: center;
-}
-.row__name { grid-area: name; }
-.row__qty { grid-area: qty; }
-.row__unit { grid-area: unit; }
-.row__tools { grid-area: tools; display: flex; gap: 0.25rem; justify-content: flex-end; }
-.row__errors { grid-area: errors; display: grid; gap: 0.25rem; }
-.row__errors:empty, .row__errors > [hidden]:only-child { display: none; }
+/* Składniki i kroki: jedna pozycja w linii */
+.textarea--lines { min-height: 9rem; line-height: 1.7; }
 
-.rows--steps { counter-reset: formstep; }
-.row--step {
-  grid-template-columns: minmax(0, 1fr);
-  counter-increment: formstep;
-}
-.row--step::before {
-  content: "Krok " counter(formstep);
-  color: var(--accent-strong);
-  font-size: 0.85rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.row__text { display: grid; gap: 0.35rem; min-width: 0; }
-.row--step .row__tools { grid-area: auto; justify-content: flex-end; }
+.import-box { border-style: dashed; border-color: var(--accent); background: var(--accent-soft); gap: 0.6rem; }
+.import-box__title { display: flex; align-items: center; gap: 0.5rem; font-weight: 700; font-size: 1.05rem; }
+.import-box__title .icon { width: 1.2rem; height: 1.2rem; color: var(--accent-strong); }
+
+.photo__url { display: grid; gap: 0.4rem; }
+.photo__url[hidden] { display: none; }
+.photo__empty > .icon { width: 2.5rem; height: 2.5rem; color: var(--accent-strong); }
+.photo__empty > span { text-align: center; padding-inline: 1rem; }
+.photo__source { font-size: 0.85rem; overflow-wrap: anywhere; }
 
 .photo__preview {
   aspect-ratio: 4 / 3;
@@ -355,8 +386,7 @@ body[data-chrome="none"] .main { max-width: none; padding: 0; }
 .fridge__selected { display: grid; gap: 0.5rem; }
 .fridge__selected-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .fridge__quick { display: grid; gap: 0.25rem; }
-.fridge__options { display: grid; gap: 1rem; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.fridge__options > .btn { justify-self: start; }
+.fridge__staples a { font-weight: 600; }
 .fridge__results { display: grid; gap: 1rem; min-height: 6rem; }
 .fridge__results[aria-busy="true"] .match-list { opacity: 0.55; }
 

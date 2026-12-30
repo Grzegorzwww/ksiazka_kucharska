@@ -156,6 +156,8 @@ export const api = {
     return send('POST', `/api/recipes/${id}/image`, { formData });
   },
   deleteImage: (id) => send('DELETE', `/api/recipes/${id}/image`),
+  imageFromUrl: (id, url) => send('POST', `/api/recipes/${id}/image-url`, { json: { url } }),
+  importRecipe: (url, signal) => send('POST', '/api/import-recipe', { json: { url }, signal }),
   stats: (signal) => send('GET', '/api/stats', { signal }),
 
   listCategories: (signal) => send('GET', '/api/categories', { signal }),

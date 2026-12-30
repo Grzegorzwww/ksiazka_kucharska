@@ -20,7 +20,7 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Recipe
+from app.models import Category, Recipe
 from app.services.polish_stemmer import ingredient_key, stem_word
 from app.services.recipes import recipe_load_options
 from app.services.text_normalize import fold_text
@@ -62,7 +62,7 @@ def _score(recipe: Recipe, query: str, query_key: str, tokens: list[_Token], sco
         [line.ingredient.normalized_name for line in recipe.ingredients]
         + [fold_text(line.display_name) for line in recipe.ingredients if line.display_name]
     )
-    category = _WordIndex.build([fold_text(recipe.category.name)] if recipe.category else [])
+    category = _WordIndex.build([fold_text(item.name) for item in recipe.categories])
 
     score = 0
     for token in tokens:
@@ -100,7 +100,7 @@ def search_recipes(
 ) -> list[Recipe]:
     statement = select(Recipe).options(*recipe_load_options())
     if category_id is not None:
-        statement = statement.where(Recipe.category_id == category_id)
+        statement = statement.where(Recipe.categories.any(Category.id == category_id))
     if favorite is not None:
         statement = statement.where(Recipe.is_favorite == favorite)
 

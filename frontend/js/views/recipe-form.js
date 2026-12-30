@@ -1,24 +1,33 @@
 import { ApiError, api, isAbort } from '../api.js';
 import { autoGrow, bindError, field } from '../components/form.js';
 import { placeholder } from '../components/recipe-card.js';
-import { debounce, h, uid } from '../dom.js';
-import { parseQuantity } from '../format.js';
+import { h } from '../dom.js';
+import { ingredientToLine, parseIngredientLine, parseSteps } from '../format.js';
 import { icon } from '../icons.js';
 import { goBack, navigate } from '../router.js';
 import { confirmDialog, errorBlock, loadingBlock, reportError, toast } from '../ui.js';
 
-const UNITS = ['g', 'kg', 'ml', 'l', 'szt.', 'łyżka', 'łyżeczka', 'szklanka', 'szczypta', 'ząbek', 'plaster', 'kromka', 'garść', 'kostka', 'puszka', 'opakowanie', 'pęczek', 'liść', 'gałązka'];
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+const MAX_LINES = 100;
 
-function quantityToInput(quantity) {
-  return quantity == null ? '' : String(Math.round(quantity * 10000) / 10000).replace('.', ',');
+/** Adres http(s) wpisany przez użytkownika albo null. */
+function webUrl(text) {
+  try {
+    const url = new URL(text.trim());
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
-/** Pole błędu dla pojedynczej kontrolki w wierszu (bez etykiety - wiersze mają aria-label). */
-function inlineError(control) {
-  const errorEl = h('p', { class: 'field__error', id: uid('row-error'), hidden: true });
-  return { errorEl, set: bindError(control, errorEl) };
+/** Numery niepustych linii (1-based) - do wskazania linii z błędem z serwera. */
+function lineNumbers(text, keep) {
+  const numbers = [];
+  text.split(/\r?\n/).forEach((line, index) => {
+    if (keep(line)) numbers.push(index + 1);
+  });
+  return numbers;
 }
 
 export async function mount(ctx) {
@@ -44,9 +53,9 @@ export async function mount(ctx) {
   let saving = false;
   let newFile = null;
   let previewUrl = null;
+  let imageUrl = null; // zdjęcie z internetu - pobierze je serwer po zapisaniu
   let removeImage = false;
-  const ingredientRows = [];
-  const stepRows = [];
+  const selectedCategories = new Set((recipe?.categories ?? []).map((category) => category.id));
 
   // ---------- pola podstawowe ----------
   const titleField = field({
@@ -59,16 +68,39 @@ export async function mount(ctx) {
     hint: 'Opcjonalnie — kilka zdań o daniu.',
     control: h('textarea', { class: 'textarea', rows: 3, maxlength: 2000, value: recipe?.description }),
   });
-  autoGrow(descriptionField.control);
-  const categoryField = field({
-    label: 'Kategoria',
-    control: h(
-      'select',
-      { class: 'select', value: recipe?.category ? String(recipe.category.id) : '' },
-      h('option', { value: '' }, 'Bez kategorii'),
-      categories.map((category) => h('option', { value: String(category.id) }, category.name)),
+  const resizeDescription = autoGrow(descriptionField.control);
+
+  const categoryChips = h(
+    'div',
+    { class: 'chips', role: 'group', 'aria-labelledby': 'form-categories', 'aria-describedby': 'form-categories-hint' },
+    categories.map((category) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'chip',
+          'aria-pressed': String(selectedCategories.has(category.id)),
+          onclick: (event) => {
+            if (selectedCategories.has(category.id)) selectedCategories.delete(category.id);
+            else selectedCategories.add(category.id);
+            event.currentTarget.setAttribute('aria-pressed', String(selectedCategories.has(category.id)));
+            dirty = true;
+          },
+        },
+        category.name,
+      ),
     ),
-  });
+  );
+  const categoryErrorEl = h('p', { class: 'field__error', id: 'form-categories-error', hidden: true });
+  const setCategoryError = bindError(categoryChips, categoryErrorEl, 'form-categories-hint');
+  const categoryEl = h(
+    'div',
+    { class: 'field' },
+    h('p', { class: 'field__label', id: 'form-categories' }, 'Kategorie'),
+    h('p', { class: 'field__hint', id: 'form-categories-hint' }, 'Możesz zaznaczyć kilka, np. „Deser” i „Na słodko”.'),
+    categoryChips,
+    categoryErrorEl,
+  );
   const timeField = field({
     label: 'Czas (minuty)',
     control: h('input', { class: 'input', type: 'number', inputmode: 'numeric', min: 0, max: 10080, step: 1, placeholder: 'np. 45', value: recipe?.preparation_time }),
@@ -82,39 +114,88 @@ export async function mount(ctx) {
     hint: 'Wskazówki, zamienniki, przechowywanie…',
     control: h('textarea', { class: 'textarea', rows: 3, maxlength: 5000, value: recipe?.notes }),
   });
-  autoGrow(notesField.control);
-
-  const favorite = h('input', { type: 'checkbox', checked: recipe?.is_favorite });
-  const favoriteSwitch = h(
-    'label',
-    { class: 'switch' },
-    favorite,
-    h('span', { class: 'switch__track', 'aria-hidden': 'true' }),
-    h('span', { class: 'switch__text' }, h('span', { class: 'switch__title' }, 'Ulubiony przepis')),
-  );
+  const resizeNotes = autoGrow(notesField.control);
 
   // ---------- zdjęcie ----------
   const fileInput = h('input', { type: 'file', id: 'recipe-photo', class: 'sr-only', accept: IMAGE_TYPES.join(',') });
   const photoPreview = h('div', { class: 'photo__preview' });
-  const photoLabelText = h('span', null, 'Dodaj zdjęcie');
-  const photoPick = h('label', { class: 'btn btn--secondary', for: 'recipe-photo' }, icon('camera'), photoLabelText);
+  const photoPick = h('label', { class: 'btn btn--secondary', for: 'recipe-photo' }, icon('camera'), 'Własne zdjęcie');
+  const photoLinkButton = h('button', { type: 'button', class: 'btn btn--secondary', 'aria-expanded': 'false' }, icon('link'), 'Z internetu');
   const photoRemove = h('button', { type: 'button', class: 'btn btn--ghost' }, icon('trash'), 'Usuń zdjęcie');
   const photoErrorEl = h('p', { class: 'field__error', id: 'recipe-photo-error', hidden: true });
   const setPhotoError = bindError(fileInput, photoErrorEl);
 
+  const photoUrlInput = h('input', { class: 'input', type: 'url', inputmode: 'url', id: 'recipe-photo-url', maxlength: 2000, autocomplete: 'off', enterkeyhint: 'done', placeholder: 'Wklej link' });
+  const photoUrlUse = h('button', { type: 'button', class: 'btn btn--primary' }, 'Użyj');
+  const photoUrlErrorEl = h('p', { class: 'field__error', id: 'recipe-photo-url-error', hidden: true });
+  const setPhotoUrlError = bindError(photoUrlInput, photoUrlErrorEl, 'recipe-photo-url-hint');
+  const photoUrlBox = h(
+    'div',
+    { class: 'field photo__url', hidden: true },
+    h('label', { class: 'field__label', for: 'recipe-photo-url' }, 'Link do zdjęcia'),
+    h('p', { class: 'field__hint', id: 'recipe-photo-url-hint' }, 'Na stronie z przepisem przytrzymaj zdjęcie i wybierz „Kopiuj adres obrazu”.'),
+    h('div', { class: 'input-with-button' }, photoUrlInput, photoUrlUse),
+    photoUrlErrorEl,
+  );
+
   function paintPhoto() {
-    const url = previewUrl ?? (removeImage ? null : recipe?.image_url);
-    photoPreview.replaceChildren(
-      url ? h('img', { src: url, alt: 'Podgląd zdjęcia przepisu' }) : h('div', { class: 'photo__empty' }, placeholder(), h('span', null, 'Brak zdjęcia')),
-    );
-    photoLabelText.textContent = url ? 'Zmień zdjęcie' : 'Dodaj zdjęcie';
-    photoRemove.hidden = !url;
+    const url = previewUrl ?? (removeImage || imageUrl ? null : recipe?.image_url);
+    let content;
+    if (url) content = h('img', { src: url, alt: 'Podgląd zdjęcia przepisu' });
+    else if (imageUrl) {
+      content = h(
+        'div',
+        { class: 'photo__empty' },
+        icon('link'),
+        h('span', null, 'Zdjęcie z internetu zostanie pobrane po zapisaniu'),
+        h('span', { class: 'photo__source' }, new URL(imageUrl).hostname),
+      );
+    } else content = h('div', { class: 'photo__empty' }, placeholder(), h('span', null, 'Brak zdjęcia'));
+    photoPreview.replaceChildren(content);
+    photoRemove.hidden = !url && !imageUrl;
   }
   function dropPreview() {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = null;
   }
   ctx.onCleanup(dropPreview);
+
+  function setImageUrl(url) {
+    dropPreview();
+    newFile = null;
+    fileInput.value = '';
+    imageUrl = url;
+    removeImage = false;
+    dirty = true;
+    paintPhoto();
+  }
+
+  function showPhotoUrlBox(show) {
+    photoUrlBox.hidden = !show;
+    photoLinkButton.setAttribute('aria-expanded', String(show));
+    if (show) photoUrlInput.focus();
+  }
+  photoLinkButton.addEventListener('click', () => showPhotoUrlBox(photoUrlBox.hidden));
+  function usePhotoUrl() {
+    const url = webUrl(photoUrlInput.value);
+    if (!url) {
+      setPhotoUrlError('Wklej pełny adres zdjęcia, zaczynający się od https://');
+      photoUrlInput.focus();
+      return;
+    }
+    setPhotoUrlError(null);
+    setPhotoError(null);
+    setImageUrl(url);
+    photoUrlInput.value = '';
+    showPhotoUrlBox(false);
+    photoLinkButton.focus();
+  }
+  photoUrlUse.addEventListener('click', usePhotoUrl);
+  photoUrlInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    usePhotoUrl();
+  });
 
   fileInput.addEventListener('change', () => {
     const file = fileInput.files?.[0];
@@ -128,6 +209,7 @@ export async function mount(ctx) {
     dropPreview();
     newFile = file;
     previewUrl = URL.createObjectURL(file);
+    imageUrl = null;
     removeImage = false;
     dirty = true;
     paintPhoto();
@@ -135,6 +217,7 @@ export async function mount(ctx) {
   photoRemove.addEventListener('click', () => {
     dropPreview();
     newFile = null;
+    imageUrl = null;
     fileInput.value = '';
     removeImage = Boolean(recipe?.image_url);
     dirty = true;
@@ -144,155 +227,100 @@ export async function mount(ctx) {
   });
   paintPhoto();
 
-  // ---------- składniki ----------
-  const ingredientList = h('ul', { class: 'rows' });
-  const suggestions = h('datalist', { id: 'ingredient-suggestions' });
-  const unitSuggestions = h('datalist', { id: 'unit-suggestions' }, UNITS.map((unit) => h('option', { value: unit })));
+  // ---------- składniki i kroki: zwykły tekst, jedna pozycja w linii (łatwo wkleić ze strony) ----------
+  const ingredientsField = field({
+    label: 'Składniki',
+    hint: 'Jeden składnik w linii, np. „200 g mąki” albo „szczypta soli”. Możesz wkleić całą listę ze strony.',
+    control: h('textarea', {
+      class: 'textarea textarea--lines',
+      rows: 6,
+      maxlength: 20000,
+      spellcheck: 'false',
+      placeholder: '200 g mąki\n2 jajka\nszczypta soli',
+      value: recipe ? recipe.ingredients.map((line) => ingredientToLine(line)).join('\n') : '',
+    }),
+  });
+  const resizeIngredients = autoGrow(ingredientsField.control);
 
-  let suggestToken = 0;
-  const loadSuggestions = debounce(async (query) => {
-    const mine = ++suggestToken;
-    try {
-      const found = await api.suggestIngredients(query || null, 8, ctx.signal);
-      if (mine === suggestToken) suggestions.replaceChildren(...found.map((item) => h('option', { value: item.name })));
-    } catch {
-      // podpowiedzi są dodatkiem - ich brak nie przeszkadza w pracy
+  const stepsField = field({
+    label: 'Przygotowanie',
+    hint: 'Każdy krok w osobnej linii — numery dodadzą się same.',
+    control: h('textarea', {
+      class: 'textarea textarea--lines',
+      rows: 6,
+      maxlength: 100000,
+      placeholder: 'Rozgrzej piekarnik do 180°C.\nWymieszaj składniki.',
+      value: recipe ? recipe.steps.map((text) => text.replace(/\s*\n\s*/g, ' ')).join('\n') : '',
+    }),
+  });
+  const resizeSteps = autoGrow(stepsField.control);
+
+  // ---------- import ze strony (tylko nowy przepis) ----------
+  const importInput = h('input', { class: 'input', type: 'url', inputmode: 'url', id: 'import-url', maxlength: 2000, autocomplete: 'off', enterkeyhint: 'go', placeholder: 'Wklej link', 'aria-describedby': 'import-url-hint' });
+  const importButton = h('button', { type: 'button', class: 'btn btn--primary' }, 'Pobierz');
+  const importErrorEl = h('p', { class: 'field__error', id: 'import-url-error', hidden: true });
+  const setImportError = bindError(importInput, importErrorEl, 'import-url-hint');
+  let importing = false;
+
+  async function runImport() {
+    if (importing) return;
+    const url = webUrl(importInput.value);
+    if (!url) {
+      setImportError('Wklej pełny link do przepisu, zaczynający się od https://');
+      importInput.focus();
+      return;
     }
-  }, 250);
-  ctx.onCleanup(() => loadSuggestions.cancel());
-  loadSuggestions('');
+    setImportError(null);
+    importing = true;
+    importButton.disabled = true;
+    importButton.textContent = 'Pobieranie…';
+    let data;
+    try {
+      data = await api.importRecipe(url, ctx.signal);
+    } catch (error) {
+      if (isAbort(error)) return;
+      setImportError(error instanceof ApiError ? error.message : 'Nie udało się pobrać przepisu.');
+      importInput.focus();
+      return;
+    } finally {
+      importing = false;
+      importButton.disabled = false;
+      importButton.textContent = 'Pobierz';
+    }
 
-  function renumber() {
-    ingredientRows.forEach((row, index) => {
-      const n = index + 1;
-      row.name.setAttribute('aria-label', `Składnik ${n}: nazwa`);
-      row.qty.setAttribute('aria-label', `Składnik ${n}: ilość`);
-      row.unit.setAttribute('aria-label', `Składnik ${n}: jednostka`);
-      row.remove.setAttribute('aria-label', `Usuń składnik ${n}`);
-    });
-    stepRows.forEach((row, index) => {
-      const n = index + 1;
-      row.text.setAttribute('aria-label', `Krok ${n}`);
-      row.up.setAttribute('aria-label', `Przenieś krok ${n} wyżej`);
-      row.down.setAttribute('aria-label', `Przenieś krok ${n} niżej`);
-      row.remove.setAttribute('aria-label', `Usuń krok ${n}`);
-      row.up.disabled = index === 0;
-      row.down.disabled = index === stepRows.length - 1;
-    });
-  }
-
-  function addIngredientRow(data = {}, { focus = false } = {}) {
-    const name = h('input', { class: 'input', type: 'text', list: 'ingredient-suggestions', maxlength: 100, placeholder: 'Składnik, np. mąka pszenna', autocomplete: 'off', enterkeyhint: 'next', value: data.name });
-    const qty = h('input', { class: 'input', type: 'text', inputmode: 'decimal', maxlength: 10, placeholder: 'Ilość', autocomplete: 'off', enterkeyhint: 'next', value: quantityToInput(data.quantity) });
-    const unit = h('input', { class: 'input', type: 'text', list: 'unit-suggestions', maxlength: 20, placeholder: 'Jednostka', autocomplete: 'off', enterkeyhint: 'next', value: data.unit });
-    const remove = h('button', { type: 'button', class: 'btn btn--icon btn--ghost' }, icon('trash'));
-    const nameError = inlineError(name);
-    const qtyError = inlineError(qty);
-    const unitError = inlineError(unit);
-    const el = h(
-      'li',
-      { class: 'row row--ingredient' },
-      h('div', { class: 'row__name' }, name),
-      h('div', { class: 'row__qty' }, qty),
-      h('div', { class: 'row__unit' }, unit),
-      h('div', { class: 'row__tools' }, remove),
-      h('div', { class: 'row__errors' }, nameError.errorEl, qtyError.errorEl, unitError.errorEl),
-    );
-    const row = { el, name, qty, unit, remove, setError: { name: nameError.set, quantity: qtyError.set, unit: unitError.set } };
-    ingredientRows.push(row);
-    ingredientList.append(el);
-
-    name.addEventListener('input', () => loadSuggestions(name.value.trim()));
-    name.addEventListener('focus', () => loadSuggestions(name.value.trim()));
-    const next = (from, to) =>
-      from.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter') return;
-        event.preventDefault();
-        to();
-      });
-    next(name, () => qty.focus());
-    next(qty, () => unit.focus());
-    next(unit, () => {
-      const index = ingredientRows.indexOf(row);
-      if (index === ingredientRows.length - 1) addIngredientRow({}, { focus: true });
-      else ingredientRows[index + 1].name.focus();
-    });
-    remove.addEventListener('click', () => {
-      ingredientRows.splice(ingredientRows.indexOf(row), 1);
-      el.remove();
-      dirty = true;
-      renumber();
-      addIngredientButton.focus();
-    });
-    renumber();
-    if (focus) name.focus();
-    return row;
-  }
-
-  const addIngredientButton = h('button', { type: 'button', class: 'btn btn--secondary' }, icon('plus'), 'Dodaj składnik');
-  addIngredientButton.addEventListener('click', () => {
+    titleField.control.value = data.title.slice(0, 150);
+    descriptionField.control.value = (data.description ?? '').slice(0, 2000);
+    timeField.control.value = data.preparation_time ?? '';
+    servingsField.control.value = data.servings ?? '';
+    ingredientsField.control.value = data.ingredients.join('\n');
+    stepsField.control.value = data.steps.join('\n');
+    const source = `Źródło: ${data.source_url}`;
+    const notes = notesField.control.value.trim();
+    if (!notes.includes(data.source_url)) notesField.control.value = notes ? `${notes}\n${source}` : source;
+    if (data.image_url && !newFile) setImageUrl(data.image_url);
+    for (const resize of [resizeDescription, resizeIngredients, resizeSteps, resizeNotes]) resize();
+    clearErrors();
     dirty = true;
-    addIngredientRow({}, { focus: true });
-  });
-
-  // ---------- kroki ----------
-  const stepList = h('ol', { class: 'rows rows--steps' });
-
-  function addStepRow(text = '', { focus = false } = {}) {
-    const area = h('textarea', { class: 'textarea', rows: 2, maxlength: 2000, placeholder: 'Opisz ten krok…', value: text });
-    autoGrow(area);
-    const up = h('button', { type: 'button', class: 'btn btn--icon btn--ghost' }, icon('up'));
-    const down = h('button', { type: 'button', class: 'btn btn--icon btn--ghost' }, icon('down'));
-    const remove = h('button', { type: 'button', class: 'btn btn--icon btn--ghost' }, icon('trash'));
-    const error = inlineError(area);
-    const el = h(
-      'li',
-      { class: 'row row--step' },
-      h('div', { class: 'row__text' }, area, error.errorEl),
-      h('div', { class: 'row__tools' }, up, down, remove),
-    );
-    const row = { el, text: area, up, down, remove, setError: error.set };
-    stepRows.push(row);
-    stepList.append(el);
-
-    const move = (delta, button) => {
-      const index = stepRows.indexOf(row);
-      const target = index + delta;
-      if (target < 0 || target >= stepRows.length) return;
-      stepRows.splice(index, 1);
-      stepRows.splice(target, 0, row);
-      stepList.replaceChildren(...stepRows.map((item) => item.el));
-      dirty = true;
-      renumber();
-      (button.disabled ? (delta < 0 ? down : up) : button).focus();
-    };
-    up.addEventListener('click', () => move(-1, up));
-    down.addEventListener('click', () => move(1, down));
-    remove.addEventListener('click', () => {
-      stepRows.splice(stepRows.indexOf(row), 1);
-      el.remove();
-      dirty = true;
-      renumber();
-      addStepButton.focus();
-    });
-    renumber();
-    if (focus) area.focus();
-    return row;
+    importInput.value = '';
+    toast('Gotowe! Sprawdź przepis i kliknij „Zapisz przepis”.', { type: 'success' });
+    titleField.control.focus();
   }
-
-  const addStepButton = h('button', { type: 'button', class: 'btn btn--secondary' }, icon('plus'), 'Dodaj krok');
-  addStepButton.addEventListener('click', () => {
-    dirty = true;
-    addStepRow('', { focus: true });
+  importButton.addEventListener('click', runImport);
+  importInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    runImport();
   });
-
-  if (recipe) {
-    recipe.ingredients.forEach((line) => addIngredientRow(line));
-    recipe.steps.forEach((text) => addStepRow(text));
-  } else {
-    for (let i = 0; i < 3; i += 1) addIngredientRow();
-    addStepRow();
-  }
+  const importBox = editId
+    ? null
+    : h(
+        'section',
+        { class: 'form-section import-box' },
+        h('label', { class: 'import-box__title', for: 'import-url' }, icon('link'), 'Masz przepis ze strony? Wklej link'),
+        h('p', { class: 'field__hint', id: 'import-url-hint' }, 'Spróbuję sam uzupełnić formularz. Jeśli się nie uda, skopiuj składniki i kroki ze strony i wklej je poniżej.'),
+        h('div', { class: 'input-with-button' }, importInput, importButton),
+        importErrorEl,
+      );
 
   // ---------- zbieranie danych i walidacja ----------
   const alertBox = h('div', { class: 'alert', role: 'alert', hidden: true });
@@ -300,10 +328,9 @@ export async function mount(ctx) {
   function clearErrors() {
     alertBox.hidden = true;
     alertBox.textContent = '';
-    for (const item of [titleField, descriptionField, categoryField, timeField, servingsField, notesField]) item.setError(null);
+    for (const item of [titleField, descriptionField, timeField, servingsField, ingredientsField, stepsField, notesField]) item.setError(null);
+    setCategoryError(null);
     setPhotoError(null);
-    for (const row of ingredientRows) Object.values(row.setError).forEach((set) => set(null));
-    for (const row of stepRows) row.setError(null);
   }
 
   function collect() {
@@ -329,43 +356,40 @@ export async function mount(ctx) {
     const preparationTime = parseWhole(timeField, 0, 10080, 'Podaj czas w minutach (liczba od 0 do 10 080).');
     const servings = parseWhole(servingsField, 1, 100, 'Podaj liczbę porcji od 1 do 100.');
 
-    const ingredients = [];
-    const submittedIngredients = [];
-    for (const row of ingredientRows) {
-      const name = row.name.value.trim();
-      const quantityText = row.qty.value.trim();
-      const unit = row.unit.value.trim();
-      if (!name && !quantityText && !unit) continue;
-      if (!name) flag(row.setError.name, row.name, 'Podaj nazwę składnika.');
-      else if (!LETTER_OR_DIGIT.test(name)) flag(row.setError.name, row.name, 'Nazwa musi zawierać litery lub cyfry.');
-      const quantity = parseQuantity(quantityText);
-      if (Number.isNaN(quantity)) flag(row.setError.quantity, row.qty, 'Wpisz liczbę, np. 1,5 lub 1/2.');
-      else if (quantity != null && (quantity < 0 || quantity > 100000)) flag(row.setError.quantity, row.qty, 'Ilość musi być od 0 do 100 000.');
-      ingredients.push({ name, quantity: Number.isNaN(quantity) ? null : quantity, unit: unit || null });
-      submittedIngredients.push(row);
-    }
+    const ingredientText = ingredientsField.control.value;
+    const ingredientLines = lineNumbers(ingredientText, (line) => parseIngredientLine(line) !== null);
+    const ingredients = ingredientText.split(/\r?\n/).map(parseIngredientLine).filter(Boolean);
+    const ingredientProblem = ingredients
+      .map((item, index) => {
+        const where = `Linia ${ingredientLines[index]}`;
+        if (!LETTER_OR_DIGIT.test(item.name)) return `${where}: nazwa składnika musi zawierać litery lub cyfry.`;
+        if (item.name.length > 100) return `${where}: nazwa składnika jest za długa (maks. 100 znaków).`;
+        if (item.quantity != null && item.quantity > 100000) return `${where}: ilość może wynosić najwyżej 100 000.`;
+        return null;
+      })
+      .find(Boolean);
+    if (ingredientProblem) flag(ingredientsField.setError, ingredientsField.control, ingredientProblem);
+    else if (ingredients.length > MAX_LINES) flag(ingredientsField.setError, ingredientsField.control, `Przepis może mieć najwyżej ${MAX_LINES} składników.`);
 
-    const steps = [];
-    const submittedSteps = [];
-    for (const row of stepRows) {
-      const text = row.text.value.trim();
-      if (!text) continue;
-      steps.push(text);
-      submittedSteps.push(row);
-    }
+    const stepText = stepsField.control.value;
+    const steps = parseSteps(stepText);
+    const stepLines = lineNumbers(stepText, (line) => parseSteps(line).length > 0);
+    const longStep = steps.findIndex((step) => step.length > 2000);
+    if (longStep >= 0) flag(stepsField.setError, stepsField.control, `Linia ${stepLines[longStep]}: krok jest za długi (maks. 2000 znaków).`);
+    else if (steps.length > MAX_LINES) flag(stepsField.setError, stepsField.control, `Przepis może mieć najwyżej ${MAX_LINES} kroków.`);
 
     const payload = {
       title,
       description: descriptionField.control.value.trim() || null,
-      category_id: categoryField.control.value ? Number(categoryField.control.value) : null,
+      category_ids: categories.filter((category) => selectedCategories.has(category.id)).map((category) => category.id),
       preparation_time: preparationTime,
       servings,
       ingredients,
       steps,
       notes: notesField.control.value.trim() || null,
-      is_favorite: favorite.checked,
+      is_favorite: recipe?.is_favorite ?? false,
     };
-    return { payload, invalid, submittedIngredients, submittedSteps };
+    return { payload, invalid, ingredientLines, stepLines };
   }
 
   function focusFirst(controls) {
@@ -384,13 +408,16 @@ export async function mount(ctx) {
     const scalar = {
       title: titleField,
       description: descriptionField,
-      category_id: categoryField,
       preparation_time: timeField,
       servings: servingsField,
       notes: notesField,
     };
     const invalid = [];
     const loose = [];
+    const lineError = (item, lines, index, message) => {
+      item.setError(lines[index] ? `Linia ${lines[index]}: ${message}` : message);
+      invalid.push(item.control);
+    };
     for (const [path, message] of Object.entries(error.fieldErrors)) {
       let match;
       if (scalar[path]) {
@@ -398,15 +425,14 @@ export async function mount(ctx) {
         invalid.push(scalar[path].control);
       } else if (path === 'file') {
         setPhotoError(message);
-        invalid.push(fileInput);
-      } else if ((match = path.match(/^ingredients\.(\d+)\.(name|quantity|unit)$/)) && submitted.submittedIngredients[match[1]]) {
-        const row = submitted.submittedIngredients[match[1]];
-        row.setError[match[2]](message);
-        invalid.push({ name: row.name, quantity: row.qty, unit: row.unit }[match[2]]);
-      } else if ((match = path.match(/^steps\.(\d+)$/)) && submitted.submittedSteps[match[1]]) {
-        const row = submitted.submittedSteps[match[1]];
-        row.setError(message);
-        invalid.push(row.text);
+        invalid.push(photoPick);
+      } else if (/^category_ids/.test(path)) {
+        setCategoryError(message);
+        invalid.push(categoryChips.querySelector('button') ?? categoryChips);
+      } else if ((match = path.match(/^ingredients(?:\.(\d+))?/))) {
+        lineError(ingredientsField, submitted.ingredientLines, match[1], message);
+      } else if ((match = path.match(/^steps(?:\.(\d+))?/))) {
+        lineError(stepsField, submitted.stepLines, match[1], message);
       } else {
         loose.push(message);
       }
@@ -431,24 +457,27 @@ export async function mount(ctx) {
   const form = h(
     'form',
     { class: 'recipe-form', novalidate: true },
+    importBox,
     alertBox,
-    h('section', { class: 'form-section' }, h('h2', null, 'Podstawowe informacje'), titleField.el, descriptionField.el, categoryField.el, h('div', { class: 'form-row' }, timeField.el, servingsField.el)),
+    h('section', { class: 'form-section' }, h('h2', null, 'Podstawowe informacje'), titleField.el, categoryEl, h('div', { class: 'form-row' }, timeField.el, servingsField.el), descriptionField.el),
     h(
       'section',
       { class: 'form-section photo' },
       h('h2', null, 'Zdjęcie'),
       photoPreview,
-      h('div', { class: 'photo__actions' }, fileInput, photoPick, photoRemove),
-      h('p', { class: 'field__hint' }, 'JPEG, PNG lub WebP. Zdjęcie zostanie zmniejszone i oczyszczone z danych o lokalizacji.'),
+      h('div', { class: 'photo__actions' }, fileInput, photoPick, photoLinkButton, photoRemove),
+      photoUrlBox,
+      h('p', { class: 'field__hint' }, 'Własne zdjęcie albo link do zdjęcia ze strony. Zostanie zmniejszone i oczyszczone z danych o lokalizacji.'),
       photoErrorEl,
     ),
-    h('section', { class: 'form-section', 'aria-labelledby': 'form-ingredients' }, h('h2', { id: 'form-ingredients' }, 'Składniki'), h('p', { class: 'field__hint' }, 'Ilość możesz wpisać jako 1,5 albo 1/2. Pola ilości i jednostki są opcjonalne.'), ingredientList, addIngredientButton, suggestions, unitSuggestions),
-    h('section', { class: 'form-section', 'aria-labelledby': 'form-steps' }, h('h2', { id: 'form-steps' }, 'Przygotowanie'), stepList, addStepButton),
-    h('section', { class: 'form-section' }, h('h2', null, 'Dodatkowe'), notesField.el, favoriteSwitch),
+    h('section', { class: 'form-section' }, ingredientsField.el),
+    h('section', { class: 'form-section' }, stepsField.el),
+    h('section', { class: 'form-section' }, notesField.el),
     h('div', { class: 'form-actions' }, cancelButton, submitButton),
   );
 
-  form.addEventListener('input', () => {
+  form.addEventListener('input', (event) => {
+    if (event.target === importInput || event.target === photoUrlInput) return; // to jeszcze nie zmiana przepisu
     dirty = true;
   });
   form.addEventListener('change', () => {
@@ -481,6 +510,7 @@ export async function mount(ctx) {
     let imageError = null;
     try {
       if (newFile) await api.uploadImage(saved.id, newFile);
+      else if (imageUrl) await api.imageFromUrl(saved.id, imageUrl);
       else if (removeImage && recipe?.image_url) await api.deleteImage(saved.id);
     } catch (error) {
       imageError = error;

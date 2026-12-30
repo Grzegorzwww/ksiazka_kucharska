@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Paulina Kitchen - wdrożenie na serwerze Ubuntu (uruchamiaj NA SERWERZE).
+# Książka Kucharska - wdrożenie na serwerze Ubuntu (uruchamiaj NA SERWERZE).
 #
 # Wszystko leży w jednym katalogu (tym, w którym jest ten skrypt) i działa
 # jako użytkownik, który uruchomił skrypt. Skrypt jest idempotentny: to samo
@@ -150,7 +150,7 @@ log "Migracje bazy (alembic upgrade head)"
 log "Instaluję usługę systemd: $SERVICE_NAME (użytkownik: $RUN_USER)"
 unit="$(cat <<EOF
 [Unit]
-Description=Paulina Kitchen (FastAPI)
+Description=Książka Kucharska (FastAPI)
 After=network.target
 
 [Service]

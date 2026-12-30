@@ -136,6 +136,99 @@ export function formatAmount(quantity, unit, factor = 1) {
   return parts.join(' ');
 }
 
+// ---------- Składniki i kroki jako zwykły tekst (jedna pozycja w linii) ----------
+
+/** Skróty jednostek miary - rozpoznawane tylko po liczbie ("200 g mąki"). */
+const SHORT_UNITS = new Map([
+  ['g', 'g'], ['gr', 'g'], ['gr.', 'g'], ['kg', 'kg'], ['dag', 'dag'], ['dkg', 'dag'], ['mg', 'mg'],
+  ['ml', 'ml'], ['l', 'l'], ['dl', 'dl'], ['cl', 'cl'],
+  ['szt', 'szt.'], ['szt.', 'szt.'], ['op', 'op.'], ['op.', 'op.'], ['opak.', 'op.'],
+  ['łyż.', 'łyżka'], ['łyżecz.', 'łyżeczka'], ['szkl.', 'szklanka'],
+]);
+const LINE_BULLET = /^\s*(?:[-–—•*·▪◦●○►✓✔]+\s*)+/u;
+const STEP_PREFIX = /^\s*(?:(?:krok|etap)\s*\d+\s*[.:)\-–]?|\d{1,2}\s*[.)]|\d{1,2}\s*[-–:]\s)\s*/iu;
+const QUANTITY_AT_START =
+  /^(\d+(?:[.,]\d+)?\s+i\s+\d+\s*\/\s*\d+|\d+\s+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?\s*[¼½¾⅓⅔⅛]|[¼½¾⅓⅔⅛]|\d+(?:[.,]\d+)?)(?![\d/,.]*\d)/u;
+const RANGE_AT_START = /^(\d+(?:[.,]\d+)?)\s*(?:-|–|—|do)\s*(\d+(?:[.,]\d+)?)(?![\d/])/u;
+
+/**
+ * Jedna linia listy składników -> { name, quantity, unit }.
+ * "200 g mąki" -> {name: "mąki", quantity: 200, unit: "g"}; "szczypta soli" -> unit "szczypta";
+ * "1 1/2 szklanki mleka", "½ łyżeczki", "2 i 1/2 kg". Zakres ("2-3 ząbki czosnku") trafia w całości
+ * do jednostki ("2-3 ząbki"), żeby nic nie zginęło, a nazwa została czysta ("czosnku").
+ * Pusta linia lub nagłówek zakończony ":" -> null.
+ */
+export function parseIngredientLine(line) {
+  const text = String(line ?? '').replace(LINE_BULLET, '').replace(/\s+/g, ' ').trim();
+  if (!text || text.endsWith(':')) return null;
+
+  let rest = text;
+  let quantity = null;
+  let range = null;
+  const rangeMatch = rest.match(RANGE_AT_START);
+  if (rangeMatch) {
+    range = `${rangeMatch[1]}-${rangeMatch[2]}`;
+    rest = rest.slice(rangeMatch[0].length).trim();
+  } else {
+    const match = rest.match(QUANTITY_AT_START);
+    if (match) {
+      const raw = match[1].replace(/\s+i\s+/, ' ');
+      const value = parseQuantity(raw);
+      if (!Number.isNaN(value) && value != null) {
+        quantity = value;
+        rest = rest.slice(match[0].length).trim();
+      }
+    }
+  }
+  const counted = quantity != null || range != null;
+
+  let unit = null;
+  const word = rest.match(/^(\p{Ll}+\.?)(?=\s|$)/u);
+  if (word) {
+    const token = word[1];
+    const bare = token.replace(/\.$/, '');
+    const remainder = rest.slice(token.length).trim();
+    // Jednostka tylko wtedy, gdy po niej jest jeszcze nazwa ("2 łyżki" to nie składnik "łyżki").
+    if (remainder) {
+      if (counted && SHORT_UNITS.has(token)) unit = SHORT_UNITS.get(token);
+      else if (counted && SHORT_UNITS.has(bare)) unit = SHORT_UNITS.get(bare);
+      else if (UNIT_LOOKUP.has(bare)) unit = bare;
+      if (unit) rest = remainder;
+    }
+  }
+  if (range) {
+    const rangeUnit = unit ? `${range} ${unit}` : range;
+    if (rest && rangeUnit.length <= 20) return { name: rest, quantity: null, unit: rangeUnit };
+    return { name: text, quantity: null, unit: null };
+  }
+  // Sama liczba bez nazwy ("3") zostaje nazwą - nic nie ginie, a walidacja nazwy zadziała normalnie.
+  return { name: rest || text, quantity: rest ? quantity : null, unit: rest ? unit : null };
+}
+
+/** Wartość ilości do edycji: ułamki zwykłe jako znaki (½), reszta z przecinkiem. */
+export function quantityToText(quantity) {
+  if (quantity == null) return '';
+  const whole = Math.floor(quantity + 1e-9);
+  const frac = quantity - whole;
+  for (const [fraction, glyph] of FRACTION_GLYPHS) {
+    if (Math.abs(frac - fraction) < 0.001) return whole ? `${whole} ${glyph}` : glyph;
+  }
+  return String(round4(quantity)).replace('.', ',');
+}
+
+/** Składnik z serwera -> linia do edycji ("200 g mąki"). Odwrotność parseIngredientLine. */
+export function ingredientToLine({ name, quantity, unit }) {
+  return [quantityToText(quantity), unit ? inflectUnit(unit, quantity) : '', name].filter(Boolean).join(' ');
+}
+
+/** Tekst z krokami -> lista kroków (jedna linia = jeden krok, bez "1." / "Krok 1:"). */
+export function parseSteps(text) {
+  return String(text ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.replace(LINE_BULLET, '').replace(STEP_PREFIX, '').replace(/\s+/g, ' ').trim())
+    .filter((line) => line && !/^(?:krok|etap)\s*\d*\s*[.:]?$/iu.test(line));
+}
+
 export function formatDate(iso) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';

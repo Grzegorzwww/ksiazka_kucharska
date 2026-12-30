@@ -1,17 +1,17 @@
-"""Kategorie przepisów. Usunięcie kategorii nie usuwa przepisów (ON DELETE SET NULL)."""
+"""Kategorie przepisów. Przepis może mieć kilka kategorii; usunięcie kategorii nie usuwa przepisów."""
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.errors import ConflictError, NotFoundError
-from app.models import Category, Recipe
+from app.models import Category, recipe_categories
 from app.services.text_normalize import clean_display_name, fold_text
 
 
 def list_categories(db: Session) -> list[tuple[Category, int]]:
     rows = db.execute(
-        select(Category, func.count(Recipe.id))
-        .outerjoin(Recipe, Recipe.category_id == Category.id)
+        select(Category, func.count(recipe_categories.c.recipe_id))
+        .outerjoin(recipe_categories, recipe_categories.c.category_id == Category.id)
         .group_by(Category.id)
         .order_by(Category.sort_order, Category.normalized_name)
     ).all()
@@ -62,4 +62,11 @@ def delete_category(db: Session, category: Category) -> None:
 
 
 def recipe_count(db: Session, category_id: int) -> int:
-    return db.scalar(select(func.count(Recipe.id)).where(Recipe.category_id == category_id)) or 0
+    return (
+        db.scalar(
+            select(func.count()).select_from(recipe_categories).where(
+                recipe_categories.c.category_id == category_id
+            )
+        )
+        or 0
+    )

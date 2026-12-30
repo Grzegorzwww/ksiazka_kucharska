@@ -99,7 +99,7 @@ export async function mount(ctx) {
         'div',
         { class: 'login__card' },
         h('div', { class: 'login__brand' }, h('span', { class: 'brand__mark', 'aria-hidden': 'true' })),
-        h('h1', null, 'Paulina Kitchen'),
+        h('h1', null, 'Książka Kucharska'),
         h('p', { class: 'login__lead' }, 'Prywatna książka kucharska. Zaloguj się, aby zobaczyć przepisy.'),
         form,
       ),

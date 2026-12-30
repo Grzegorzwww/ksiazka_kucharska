@@ -158,7 +158,7 @@ async function handle() {
   config.onNavigate?.(route);
 
   const setTitle = (title) => {
-    document.title = title ? `${title} · Paulina Kitchen` : 'Paulina Kitchen';
+    document.title = title ? `${title} · Książka Kucharska` : 'Książka Kucharska';
   };
   setTitle(route.title);
 
