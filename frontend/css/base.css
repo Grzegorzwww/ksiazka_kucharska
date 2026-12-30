@@ -1,0 +1,314 @@
+/* ==========================================================================
+   Paulina Kitchen - podstawy: zmienne (kolory, typografia), reset, układ.
+   Mobile-first. Bez zewnętrznych czcionek (CSP: font-src 'self').
+   ========================================================================== */
+
+:root {
+  /* Kolory - jasny motyw "papier + terakota" */
+  --bg: #fbf5ec;
+  --surface: #fffdf9;
+  --surface-2: #f5ebdc;
+  --border: #e6d8c3;
+  --text: #3a2a21;
+  --text-soft: #6b574a;
+  --accent: #b8461f;          /* tło przycisków; biały tekst: kontrast 5,3:1 */
+  --accent-strong: #9a3716;   /* tekst na jasnych tłach */
+  --accent-soft: #f7e1d6;
+  --on-accent: #ffffff;
+  --ok: #4f6b3a;
+  --ok-soft: #e6eed9;
+  --danger: #a8321f;
+  --danger-soft: #f9dfd9;
+  --focus: #1f5fa8;
+  --shadow-sm: 0 1px 2px rgb(58 42 33 / 8%), 0 2px 8px rgb(58 42 33 / 6%);
+  --shadow-md: 0 4px 20px rgb(58 42 33 / 14%);
+  --scrim: rgb(40 25 15 / 55%);
+
+  /* Typografia */
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "URW Palladio L", "Book Antiqua", Georgia, serif;
+
+  /* Wymiary */
+  --radius: 18px;
+  --radius-sm: 12px;
+  --tap: 48px;
+  --tabbar-h: 4.25rem;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --page-width: 72rem;
+  --read-width: 46rem;
+  --gutter: 1rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1d1613;
+    --surface: #2a201b;
+    --surface-2: #352922;
+    --border: #4a3a30;
+    --text: #f3e8da;
+    --text-soft: #c3ad9a;
+    --accent: #e8845a;
+    --accent-strong: #f0a07f;
+    --accent-soft: #4a2c1f;
+    --on-accent: #2a1208;
+    --ok: #9dc27a;
+    --ok-soft: #2f3b24;
+    --danger: #f19080;
+    --danger-soft: #4d2620;
+    --focus: #8ab4f8;
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
+    --shadow-md: 0 4px 20px rgb(0 0 0 / 50%);
+    --scrim: rgb(0 0 0 / 65%);
+  }
+}
+
+@media (min-width: 600px) {
+  :root { --gutter: 1.5rem; }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-padding-bottom: calc(var(--tabbar-h) + 1rem);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  font-family: var(--font-body);
+  font-size: 1.0625rem; /* 17 px - czytelnie na telefonie */
+  line-height: 1.55;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1, h2, h3, h4 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+h1 { font-size: 1.9rem; }
+h2 { font-size: 1.4rem; }
+h3 { font-size: 1.15rem; }
+
+p { margin: 0; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+img { display: block; max-width: 100%; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--accent-strong); }
+
+[hidden] { display: none !important; }
+
+/* Fokus widoczny zawsze przy nawigacji klawiaturą */
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.main:focus { outline: none; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: fixed;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 100;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--bg);
+  transform: translateY(-200%);
+}
+.skip-link:focus { transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- Układ strony ---------- */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem var(--gutter);
+  padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  color: var(--text);
+  text-decoration: none;
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.brand__mark {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 10px;
+  background: var(--accent);
+  /* widelec i nóż jako maska - bez inline styli i dodatkowych plików */
+  position: relative;
+}
+.brand__mark::before,
+.brand__mark::after {
+  content: "";
+  position: absolute;
+  top: 0.45rem;
+  bottom: 0.45rem;
+  width: 0.14rem;
+  border-radius: 1px;
+  background: var(--on-accent);
+}
+.brand__mark::before { left: 0.7rem; }
+.brand__mark::after { right: 0.7rem; }
+
+.main {
+  width: 100%;
+  max-width: var(--page-width);
+  margin: 0 auto;
+  padding: 0.5rem var(--gutter) calc(var(--tabbar-h) + var(--safe-bottom) + 2rem);
+}
+
+.boot, .noscript {
+  padding: 3rem 1rem;
+  text-align: center;
+  color: var(--text-soft);
+}
+
+/* Dolny pasek nawigacji (telefon) */
+.tabbar {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  align-items: end;
+  padding: 0.35rem 0.25rem calc(0.35rem + var(--safe-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -4px 16px rgb(58 42 33 / 8%);
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  min-height: 3.5rem;
+  padding: 0.25rem 0.1rem;
+  border-radius: var(--radius-sm);
+  color: var(--text-soft);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-decoration: none;
+  line-height: 1.2;
+}
+.tab[aria-current="page"] { color: var(--accent-strong); }
+.tab[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 1.75rem;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--accent);
+}
+.tab .icon { width: 1.5rem; height: 1.5rem; }
+
+/* Środkowy przycisk "Dodaj" */
+.tab--add { color: var(--on-accent); }
+.tab--add .tab__bubble {
+  display: grid;
+  place-items: center;
+  width: 3.4rem;
+  height: 3.4rem;
+  margin-top: -1.4rem;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-md);
+}
+.tab--add { color: var(--text-soft); }
+.tab--add[aria-current="page"]::before { display: none; }
+
+/* Widoki "skupione" (formularz): bez dolnego paska na telefonie */
+body[data-chrome="focus"] .tabbar { display: none; }
+body[data-chrome="focus"] .main { padding-bottom: calc(var(--safe-bottom) + 6.5rem); }
+body[data-chrome="none"] .topbar { display: none; }
+body[data-chrome="none"] .main { padding-bottom: 2rem; }
+
+/* Komputer / tablet poziomo: menu u góry */
+@media (min-width: 900px) {
+  .topbar {
+    max-width: var(--page-width);
+    margin: 0 auto;
+    padding-top: 1rem;
+    padding-bottom: 0.5rem;
+  }
+  .tabbar {
+    position: static;
+    display: flex;
+    gap: 0.25rem;
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+  .tab {
+    flex-direction: row;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.25rem 0.9rem;
+    border-radius: 999px;
+    font-size: 0.95rem;
+  }
+  .tab .icon { width: 1.25rem; height: 1.25rem; }
+  .tab:hover { background: var(--surface-2); }
+  .tab[aria-current="page"] { background: var(--accent-soft); }
+  .tab[aria-current="page"]::before { display: none; }
+  .tab--add { background: var(--accent); color: var(--on-accent); }
+  .tab--add:hover { background: var(--accent-strong); }
+  .tab--add .tab__bubble {
+    width: auto;
+    height: auto;
+    margin: 0;
+    background: none;
+    box-shadow: none;
+    color: inherit;
+  }
+  .tab--add[aria-current="page"] { background: var(--accent-strong); color: var(--on-accent); }
+  .main { padding-bottom: 3rem; }
+  body[data-chrome="focus"] .tabbar { display: flex; }
+  body[data-chrome="focus"] .main { padding-bottom: 7rem; }
+}

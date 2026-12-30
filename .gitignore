@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Konfiguracja i sekrety
+.env
+
+# Dane (baza, zdjęcia) – nigdy w repozytorium
+data/
+uploads/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Edytory / system
+.vscode/
+.idea/
+.DS_Store
