@@ -12,7 +12,7 @@
  * Funkcje czyste (compileRoutes, matchRoute, parseHash) są testowane w tests/frontend/. */
 
 import { isAbort } from './api.js';
-import { errorBlock } from './ui.js';
+import { errorBlock, moduleErrorBlock } from './ui.js';
 
 export function compileRoutes(defs) {
   return defs.map((def) => {
@@ -175,12 +175,23 @@ async function handle() {
     },
   };
 
+  // Błąd samego import() widoku (brak pliku, niezgodne wersje modułów, sieć) - osobny komunikat.
+  let module;
   try {
-    const module = await route.load();
-    if (myToken !== token) return;
+    module = await route.load();
+  } catch (error) {
+    if (isAbort(error) || myToken !== token) return;
+    console.error(error);
+    container.replaceChildren(moduleErrorBlock());
+    return;
+  }
+  if (myToken !== token) return;
+
+  try {
     await module.mount(ctx);
   } catch (error) {
     if (isAbort(error) || myToken !== token) return;
+    console.error(error);
     container.replaceChildren(errorBlock(error, { onRetry: () => location.reload() }));
     return;
   }

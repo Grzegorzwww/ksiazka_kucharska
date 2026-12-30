@@ -20,10 +20,29 @@ CONTENT_SECURITY_POLICY = (
 DOCS_PREFIX = "/api/docs"
 
 
+# Pliki pod /v/<wersja>/ nigdy się nie zmieniają (nowa treść = nowa wersja w adresie).
+IMMUTABLE_ASSETS = "public, max-age=31536000, immutable"
+# HTML i stare adresy bez wersji: przeglądarka i proxy muszą je zawsze rewalidować.
+REVALIDATE = "private, no-cache"
+
+
 class SecurityHeadersMiddleware:
-    def __init__(self, app: ASGIApp, production: bool) -> None:
+    def __init__(self, app: ASGIApp, production: bool, assets_prefix: str | None = None) -> None:
         self.app = app
         self.production = production
+        self.assets_prefix = assets_prefix
+
+    def _cache_control(self, path: str, status: int) -> str | None:
+        if path.startswith("/api/"):
+            return "no-store"
+        if path.startswith("/media/"):
+            return None  # ustawia router zdjęć
+        if path.startswith("/v/"):
+            if status not in (200, 304) or not self.assets_prefix or not path.startswith(self.assets_prefix):
+                return "no-store"  # nieznana wersja: nie zapisuj 404 w cache
+            # Poza produkcją pliki mogą się zmieniać bez restartu serwera.
+            return IMMUTABLE_ASSETS if self.production else REVALIDATE
+        return REVALIDATE
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -41,12 +60,9 @@ class SecurityHeadersMiddleware:
                 # Swagger UI (tylko w trybie deweloperskim) ładuje skrypty z CDN.
                 if not path.startswith(DOCS_PREFIX):
                     headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
-                if path.startswith("/api/"):
-                    headers["Cache-Control"] = "no-store"
-                elif not path.startswith("/media/"):
-                    # Pliki frontendu nie mają wersji w nazwie: przeglądarka i proxy muszą
-                    # je rewalidować, inaczej po wdrożeniu mieszają stare moduły JS z nowymi.
-                    headers["Cache-Control"] = "private, no-cache"
+                cache_control = self._cache_control(path, message["status"])
+                if cache_control:
+                    headers["Cache-Control"] = cache_control
                 if self.production:
                     headers["Strict-Transport-Security"] = "max-age=31536000"
             await send(message)

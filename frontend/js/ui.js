@@ -137,6 +137,19 @@ export function errorBlock(error, { onRetry } = {}) {
   });
 }
 
+/** Nie udało się wczytać modułu widoku - zwykle karta ma starą wersję aplikacji. */
+export function moduleErrorBlock() {
+  const reload = () => location.reload();
+  if (navigator.onLine === false) return errorBlock(new ApiError(MESSAGES.network), { onRetry: reload });
+  return stateBlock({
+    iconName: 'alert',
+    title: 'Odśwież aplikację',
+    text: 'Prawdopodobnie pojawiła się nowa wersja aplikacji. Odśwież stronę, aby ją wczytać.',
+    variant: 'error',
+    actions: [h('button', { type: 'button', class: 'btn btn--primary', onclick: reload }, 'Odśwież stronę')],
+  });
+}
+
 /** Tworzy przycisk-link prowadzący do podanego adresu hash. */
 export function linkButton(label, href, variant = 'primary') {
   return h('a', { class: `btn btn--${variant}`, href }, label);

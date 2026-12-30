@@ -3,10 +3,10 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
 
 from app.config import PROJECT_ROOT, get_settings
 from app.errors import register_error_handlers
+from app.frontend import ASSETS_ROOT, asset_version, mount_frontend
 from app.middleware import BodySizeLimitMiddleware, SecurityHeadersMiddleware
 from app.routers import auth, categories, ingredients, media, recipes
 
@@ -29,16 +29,21 @@ def create_app() -> FastAPI:
         redoc_url=None,
         openapi_url="/api/openapi.json" if docs_enabled else None,
     )
+    has_frontend = FRONTEND_DIR.is_dir()
+    assets_prefix = f"{ASSETS_ROOT}{asset_version(FRONTEND_DIR)}/" if has_frontend else None
+
     register_error_handlers(app)
     app.add_middleware(BodySizeLimitMiddleware)
-    app.add_middleware(SecurityHeadersMiddleware, production=settings.is_production)
+    app.add_middleware(
+        SecurityHeadersMiddleware, production=settings.is_production, assets_prefix=assets_prefix
+    )
 
     for module in (auth, recipes, categories, ingredients, media):
         app.include_router(module.router)
 
-    # Frontend (etap 4) - statyczne pliki z tego samego adresu co API.
-    if FRONTEND_DIR.is_dir():
-        app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+    # Frontend - statyczne pliki z tego samego adresu co API.
+    if has_frontend:
+        mount_frontend(app, FRONTEND_DIR, assets_prefix)
     return app
 
 
